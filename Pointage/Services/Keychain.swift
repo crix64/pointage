@@ -5,7 +5,7 @@ import Foundation
 import Security
 
 enum Keychain {
-    private static let service = "com.crix64.pointage"
+    private static let service = "com.crix.pointage"
 
     static func read(_ account: String) -> String? {
         let query: [String: Any] = [

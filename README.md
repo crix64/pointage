@@ -34,48 +34,48 @@ python outils\verifier_journal.py Pointage_2026-12-21_preuve.json.txt --pdf Poin
 
 ## Mise en place (une seule fois)
 
-### 1. Apple Developer (developer.apple.com › Certificates, IDs & Profiles)
+Même circuit que tes autres apps (Filtre Appels, Programme TV, Passerelle). Le dépôt est **public**, donc les minutes GitHub Actions sont illimitées.
 
-1. **Identifiers › App Groups** : crée `group.com.crix64.pointage`.
-2. **Identifiers › App IDs** : crée `com.crix64.pointage` (nom « Pointage ») et `com.crix64.pointage.widget` (nom « Pointage Widget »). Sur **les deux**, coche **App Groups** et associe-y `group.com.crix64.pointage`.
+### 1. Identifiants et app (comme pour Filtre Appels)
 
-> Fais cette étape **avant** le premier build. Sinon les profils créés par Codemagic n'incluent pas l'App Group et la signature échoue.
+1. Sur developer.apple.com, dans **Identifiers** :
+   - crée l'App Group `group.com.crix.pointage` ;
+   - crée les App IDs `com.crix.pointage` et `com.crix.pointage.widget` ;
+   - sur les deux App IDs, coche **App Groups** et associe-y le groupe.
+2. Sur App Store Connect, **Apps › +** › Nouvelle app iOS, avec l'identifiant de lot `com.crix.pointage`. Le nom doit être unique sur l'App Store : mets par exemple « Pointage Crix ». Sur l'iPhone, l'app s'affichera « Pointage ».
 
-### 2. App Store Connect
+### 2. Secrets GitHub
 
-1. **Apps › +** › Nouvelle app : plateforme iOS, identifiant de lot `com.crix64.pointage`. Le nom doit être unique sur l'App Store : mets par exemple « Pointage Crix ». Sur l'iPhone, l'app s'affichera quand même « Pointage ».
-2. Dans **Informations sur l'app**, note l'**identifiant Apple**, un nombre à 10 chiffres. Ce sera `APP_STORE_APPLE_ID`.
-3. **Utilisateurs et accès › Intégrations › Clés API App Store Connect** : génère une clé avec le rôle **App Manager**. Note l'**Issuer ID** et le **Key ID**, puis télécharge le fichier `.p8` (téléchargeable une seule fois).
-4. **TestFlight › Testeurs internes** : ajoute-toi.
+Dans **Settings › Secrets and variables › Actions** du dépôt `pointage`, crée les 3 mêmes secrets que dans tes autres dépôts :
 
-### 3. Clé du certificat de distribution
+| Secret | Valeur |
+|---|---|
+| `ASC_KEY_ID` | ID de ta clé API App Store Connect |
+| `ASC_ISSUER_ID` | Issuer ID |
+| `ASC_KEY_P8_BASE64` | le `.p8` en base64 |
 
-Dans PowerShell :
+GitHub ne permet pas de relire un secret. Si tu n'as plus la valeur base64, recalcule-la dans PowerShell :
 
 ```powershell
-ssh-keygen -t rsa -b 2048 -m PEM -f cert_key -q -N '""'
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("AuthKey_XXXX.p8"))
 ```
 
-Le contenu du fichier `cert_key` (avec `-----BEGIN RSA PRIVATE KEY-----`) va dans `CERTIFICATE_PRIVATE_KEY`. Codemagic crée le certificat avec cette clé s'il n'en existe pas déjà. Ne mets jamais ce fichier dans le dépôt.
+### 3. Lancer l'envoi
 
-> Tu as déjà un certificat de distribution (.p12) pour tes autres apps ? Tu peux réutiliser sa clé privée : `openssl pkcs12 -in certificat.p12 -nocerts -nodes -out cert_key` (avec `-legacy` si OpenSSL 3 râle). Apple limite le nombre de certificats de distribution, donc mieux vaut réutiliser.
+Onglet **Actions › Envoi sur TestFlight › Run workflow**. Il se relance aussi tout seul le 1er de chaque mois, pour éviter l'expiration des 90 jours.
 
-### 4. Codemagic
+Étapes du workflow :
+1. génération du projet (XcodeGen) ;
+2. tests unitaires sur simulateur ;
+3. archive sans certificat (signature ad hoc) ;
+4. vérification que l'App Group est bien présent ;
+5. envoi : Apple signe à l'envoi.
 
-1. **Add application** › GitHub › `crix64/pointage` › type **Other**, configuration par `codemagic.yaml`.
-2. **Environment variables** › crée le groupe **`pointage`** avec ces variables, toutes cochées **Secret** :
+La version apparaît dans TestFlight environ 15 minutes après.
 
-| Variable | Valeur |
-|---|---|
-| `APP_STORE_CONNECT_ISSUER_ID` | Issuer ID |
-| `APP_STORE_CONNECT_KEY_IDENTIFIER` | Key ID |
-| `APP_STORE_CONNECT_PRIVATE_KEY` | contenu complet du `.p8` |
-| `CERTIFICATE_PRIVATE_KEY` | contenu complet de `cert_key` |
-| `APP_STORE_APPLE_ID` | identifiant numérique de l'app |
+### 4. Codemagic (facultatif)
 
-3. Lance le workflow **Pointage → TestFlight**. Ensuite, chaque push sur `main` relance un build.
-
-Le workflow génère le projet (XcodeGen), lance les tests unitaires sur simulateur, signe, numérote le build et envoie l'IPA sur **TestFlight**. Compte 10 à 20 min de traitement chez Apple avant de pouvoir l'installer depuis l'app TestFlight.
+`codemagic.yaml` fait exactement la même chose. Dans codemagic.io, ajoute l'app `crix64/pointage`, puis crée le groupe de variables **`app_store`** avec les 3 mêmes valeurs, cochées Secret. Lance ensuite **Start new build › Pointage vers TestFlight**. Le numéro de build (minutes depuis 1970) est calculé de la même façon des deux côtés, donc pas de conflit.
 
 ### 5. Brevo (envoi des mails)
 
@@ -103,14 +103,17 @@ Le workflow génère le projet (XcodeGen), lance les tests unitaires sur simulat
 
 ```
 project.yml                     Projet Xcode (XcodeGen)
-codemagic.yaml                  Build + tests + TestFlight
+codemagic.yaml                  Même envoi TestFlight depuis Codemagic (facultatif)
+.github/workflows/testflight.yml Envoi TestFlight (à la demande + le 1er du mois)
+ci/                             Scripts communs : XcodeGen, tests, archive + envoi
+ExportOptions.plist             Options d'envoi App Store Connect
 Shared/SharedState.swift        Données partagées app ↔ widget
 Pointage/App/                   Point d'entrée, AppDelegate, tâche de fond
 Pointage/Model/                 Journal (chaîne SHA-256), planning, jours fériés
 Pointage/Services/              GPS, PDF, mail Brevo, notifications, stockage, trousseau
 Pointage/Views/                 Écrans SwiftUI
 PointageWidget/                 Widget
-PointageTests/                  Tests unitaires (lancés par Codemagic)
+PointageTests/                  Tests unitaires (lancés avant chaque envoi)
 outils/verifier_journal.py      Vérification d'un journal sur PC
 ```
 
@@ -118,9 +121,9 @@ outils/verifier_journal.py      Vérification d'un journal sur PC
 
 | Problème | Solution |
 |---|---|
-| Build : « Provisioning profile doesn't include the com.apple.security.application-groups entitlement » | Étape 1 non faite : active App Groups sur les deux App IDs, puis relance le build (de nouveaux profils seront créés) |
-| Build : « There are no certificates » ou trop de certificats | Vérifie `CERTIFICATE_PRIVATE_KEY`, ou réutilise la clé de ton .p12 existant (étape 3) |
-| Build : erreur sur le numéro de build | Vérifie `APP_STORE_APPLE_ID` (le nombre, pas le bundle ID) |
+| Workflow : « Secrets … manquants » | Crée les 3 secrets du dépôt (étape 2) |
+| Envoi refusé : app introuvable | Crée l'app dans App Store Connect avec le lot `com.crix.pointage` (étape 1), puis relance |
+| Erreur « pas d'App Group » | Coche App Groups et associe `group.com.crix.pointage` sur les **deux** App IDs (étape 1), puis relance |
 | Pas de points écran verrouillé | Localisation sur « Toujours » + « Position exacte », et l'app ne doit pas avoir été fermée de force |
 | Le démarrage auto ne se déclenche pas | Démarrage auto activé, lieu enregistré, autorisation « Toujours », et départ dans la plage (2 h avant le début → heure de fin) |
 | Mail non reçu | Réglages › Envoyer un mail de test. Vérifie que l'expéditeur est **validé** dans Brevo et regarde dans les spams |

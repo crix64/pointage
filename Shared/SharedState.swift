@@ -5,7 +5,7 @@ import Foundation
 
 /// Groupe d'apps partagé entre l'app et le widget.
 enum AppGroup {
-    static let id = "group.com.crix64.pointage"
+    static let id = "group.com.crix.pointage"
     static var defaults: UserDefaults { UserDefaults(suiteName: id) ?? .standard }
 }
 

@@ -5,7 +5,7 @@ import Foundation
 import BackgroundTasks
 
 enum BackgroundRefresh {
-    static let identifier = "com.crix64.pointage.envoi"
+    static let identifier = "com.crix.pointage.envoi"
 
     static func register() {
         BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: nil) { task in

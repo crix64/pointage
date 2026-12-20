@@ -1,92 +1,24 @@
-# codemagic.yaml — build de l'app Pointage et envoi sur TestFlight
-#
-# Prérequis (voir README.md, section Codemagic) :
-#   Groupe de variables « pointage » dans Codemagic, contenant :
-#     APP_STORE_CONNECT_ISSUER_ID     (Issuer ID de la clé API App Store Connect)
-#     APP_STORE_CONNECT_KEY_IDENTIFIER (Key ID de la clé API)
-#     APP_STORE_CONNECT_PRIVATE_KEY    (contenu du fichier .p8, en entier)
-#     CERTIFICATE_PRIVATE_KEY          (clé privée RSA du certificat de distribution)
-#     APP_STORE_APPLE_ID               (identifiant numérique de l'app dans App Store Connect)
-#   Toutes en « Secret ».
-
+# codemagic.yaml — même envoi TestFlight que GitHub Actions, depuis un Mac Codemagic.
+# Une seule fois : app « pointage » > Environment variables > groupe « app_store » avec
+# ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8_BASE64 (cochés Secret, mêmes valeurs que les secrets GitHub).
+# Le numéro de build (minutes depuis 1970) est calculé comme sur GitHub : pas de conflit.
 workflows:
   pointage-testflight:
-    name: Pointage → TestFlight
+    name: Pointage vers TestFlight
     instance_type: mac_mini_m2
     max_build_duration: 60
     environment:
       groups:
-        - pointage
-      vars:
-        BUNDLE_ID: "com.crix64.pointage"
-        WIDGET_BUNDLE_ID: "com.crix64.pointage.widget"
-        XCODE_PROJECT: "Pointage.xcodeproj"
-        XCODE_SCHEME: "Pointage"
+        - app_store
       xcode: latest
-    triggering:
-      events:
-        - push
-      branch_patterns:
-        - pattern: main
-          include: true
-      cancel_previous_builds: true
     scripts:
-      - name: Installer XcodeGen
+      - name: Outils
         script: |
-          brew install xcodegen
-
+          xcodebuild -version
+          ci/install-xcodegen.sh
       - name: Générer le projet Xcode
-        script: |
-          xcodegen generate
-
-      - name: Tests unitaires (simulateur)
-        script: |
-          SIM_ID=$(xcrun simctl list devices available -j | python3 -c '
-          import json, sys
-          data = json.load(sys.stdin)["devices"]
-          runtimes = sorted((r for r in data if "iOS" in r), reverse=True)
-          for r in runtimes:
-              for d in data[r]:
-                  if d["name"].startswith("iPhone"):
-                      print(d["udid"]); sys.exit(0)
-          ')
-          echo "Simulateur : $SIM_ID"
-          xcodebuild test \
-            -project "$XCODE_PROJECT" \
-            -scheme "$XCODE_SCHEME" \
-            -destination "id=$SIM_ID" \
-            CODE_SIGNING_ALLOWED=NO | tee /tmp/tests.log | grep -E "Test Case|error:|TEST (SUCCEEDED|FAILED)"
-          test ${PIPESTATUS[0]} -eq 0
-
-      - name: Signature (certificat + profils App Store)
-        script: |
-          keychain initialize
-          app-store-connect fetch-signing-files "$BUNDLE_ID" --type IOS_APP_STORE --create
-          app-store-connect fetch-signing-files "$WIDGET_BUNDLE_ID" --type IOS_APP_STORE --create
-          keychain add-certificates
-          xcode-project use-profiles
-
-      - name: Numéro de build
-        script: |
-          LATEST=$(app-store-connect get-latest-testflight-build-number "$APP_STORE_APPLE_ID" 2>/dev/null || echo 0)
-          NEXT=$((LATEST + 1))
-          echo "Numéro de build : $NEXT"
-          agvtool new-version -all "$NEXT"
-
-      - name: Compiler l'IPA
-        script: |
-          xcode-project build-ipa \
-            --project "$XCODE_PROJECT" \
-            --scheme "$XCODE_SCHEME"
-
-    artifacts:
-      - build/ios/ipa/*.ipa
-      - /tmp/xcodebuild_logs/*.log
-      - /tmp/tests.log
-
-    publishing:
-      app_store_connect:
-        api_key: $APP_STORE_CONNECT_PRIVATE_KEY
-        key_id: $APP_STORE_CONNECT_KEY_IDENTIFIER
-        issuer_id: $APP_STORE_CONNECT_ISSUER_ID
-        submit_to_testflight: true
+        script: xcodegen generate
+      - name: Tests unitaires
+        script: ci/tests.sh
+      - name: Archiver et envoyer sur TestFlight
+        script: ci/testflight.sh
