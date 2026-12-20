@@ -56,6 +56,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.crix.pointage
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # Active l'exécution réelle des actions (Shared/PointageIntents.swift) dans l'app seulement
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) POINTAGE_APP"
     dependencies:
       - target: PointageWidget
 
@@ -85,6 +87,7 @@ targets:
     dependencies:
       - sdk: WidgetKit.framework
       - sdk: SwiftUI.framework
+      - sdk: AppIntents.framework
 
   PointageTests:
     type: bundle.unit-test

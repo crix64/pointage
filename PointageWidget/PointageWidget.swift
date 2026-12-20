@@ -1,8 +1,10 @@
 // PointageWidget/PointageWidget.swift
-// Widget écran d'accueil / écran verrouillé : statut, nombre de points, dernier relevé.
+// Widget écran d'accueil / écran verrouillé : statut de la journée + bouton
+// Démarrer / Pause / Reprendre (ouvre Pointage pour lancer ou arrêter le GPS).
 
 import WidgetKit
 import SwiftUI
+import AppIntents
 
 struct PointageEntry: TimelineEntry {
     let date: Date
@@ -21,10 +23,54 @@ struct PointageProvider: TimelineProvider {
     func getTimeline(in context: Context, completion: @escaping (Timeline<PointageEntry>) -> Void) {
         let now = Date()
         let entry = PointageEntry(date: now, state: SharedState.load())
-        // L'app force aussi un rafraîchissement à chaque point enregistré.
-        completion(Timeline(entries: [entry], policy: .after(now.addingTimeInterval(15 * 60))))
+        // L'app force aussi un rafraîchissement à chaque changement (début, pause, point, fin).
+        // Rafraîchissement à minuit pour repasser sur « Démarrer » le lendemain.
+        let midnight = Calendar.current.startOfDay(for: now.addingTimeInterval(86_400))
+        let next = min(now.addingTimeInterval(15 * 60), midnight)
+        completion(Timeline(entries: [entry], policy: .after(next)))
     }
 }
+
+// MARK: - Bouton d'action
+
+struct ActionButton: View {
+    let status: SharedState.Status
+    var compact = false
+
+    var body: some View {
+        switch status {
+        case .arrete:
+            Button(intent: StartDayIntent()) {
+                label(compact ? "Démarrer" : "Démarrer la journée", icon: "play.fill")
+            }
+            .tint(.blue)
+        case .enCours:
+            Button(intent: PauseDayIntent()) {
+                label("Pause", icon: "pause.fill")
+            }
+            .tint(.orange)
+        case .pause:
+            Button(intent: ResumeDayIntent()) {
+                label("Reprendre", icon: "play.fill")
+            }
+            .tint(.blue)
+        case .cloture:
+            Label("Journée clôturée", systemImage: "checkmark.seal.fill")
+                .font(.caption.bold())
+                .foregroundStyle(.green)
+        }
+    }
+
+    private func label(_ title: String, icon: String) -> some View {
+        Label(title, systemImage: icon)
+            .font(.subheadline.bold())
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .frame(maxWidth: .infinity)
+    }
+}
+
+// MARK: - Vues
 
 struct PointageWidgetView: View {
     @Environment(\.widgetFamily) private var family
@@ -41,27 +87,47 @@ struct PointageWidgetView: View {
         }
     }
 
+    private var pointsText: String {
+        "\(state.pointCount) point\(state.pointCount > 1 ? "s" : "")"
+    }
+
     var body: some View {
         switch family {
         case .accessoryRectangular:
-            VStack(alignment: .leading, spacing: 1) {
-                Label(state.statusLabel, systemImage: state.symbol)
-                    .font(.headline)
-                Text("\(state.pointCount) point\(state.pointCount > 1 ? "s" : "")")
-                if let last = state.lastPointDate {
-                    Text("Dernier : \(last, style: .time)")
-                }
-            }
+            lockScreen
         case .accessoryCircular:
-            ZStack {
-                AccessoryWidgetBackground()
-                VStack(spacing: 0) {
-                    Image(systemName: state.symbol)
-                    Text("\(state.pointCount)").font(.headline)
-                }
-            }
+            circular
+        case .systemMedium:
+            medium
         default:
-            VStack(alignment: .leading, spacing: 6) {
+            small
+        }
+    }
+
+    // Écran d'accueil, petit format : statut + bouton
+    private var small: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Image(systemName: state.symbol).foregroundStyle(color)
+                Text("Pointage").font(.caption).foregroundStyle(.secondary)
+            }
+            Text(state.statusLabel)
+                .font(.headline)
+                .foregroundStyle(color)
+            Text(pointsText)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Spacer(minLength: 0)
+            ActionButton(status: state.status, compact: true)
+                .buttonStyle(.borderedProminent)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    // Écran d'accueil, format moyen : détails à gauche, bouton à droite
+    private var medium: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     Image(systemName: state.symbol).foregroundStyle(color)
                     Text("Pointage").font(.caption).foregroundStyle(.secondary)
@@ -69,21 +135,58 @@ struct PointageWidgetView: View {
                 Text(state.statusLabel)
                     .font(.title3.bold())
                     .foregroundStyle(color)
-                Text("\(state.pointCount) point\(state.pointCount > 1 ? "s" : "") aujourd'hui")
-                    .font(.subheadline)
+                Text("\(pointsText) aujourd'hui").font(.subheadline)
                 if let last = state.lastPointDate {
-                    Text("Dernier : \(last, style: .time)")
-                        .font(.caption)
+                    Text("Dernier : \(last, style: .time)").font(.caption)
                 }
-                if family == .systemMedium, let address = state.lastAddress {
+                if let address = state.lastAddress {
                     Text(address)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
                 }
-                Spacer(minLength: 0)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+
+            ActionButton(status: state.status)
+                .buttonStyle(.borderedProminent)
+                .frame(width: 120)
+        }
+    }
+
+    // Écran verrouillé, rectangulaire : statut + bouton
+    private var lockScreen: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Label(state.statusLabel, systemImage: state.symbol)
+                .font(.headline)
+            if state.status == .cloture {
+                Text(pointsText).font(.caption)
+            } else {
+                ActionButton(status: state.status, compact: true)
+                    .buttonStyle(.bordered)
+            }
+        }
+    }
+
+    // Écran verrouillé, rond : un seul bouton
+    @ViewBuilder
+    private var circular: some View {
+        switch state.status {
+        case .arrete:
+            Button(intent: StartDayIntent()) { circle("play.fill") }.buttonStyle(.plain)
+        case .enCours:
+            Button(intent: PauseDayIntent()) { circle("pause.fill") }.buttonStyle(.plain)
+        case .pause:
+            Button(intent: ResumeDayIntent()) { circle("play.fill") }.buttonStyle(.plain)
+        case .cloture:
+            circle("checkmark")
+        }
+    }
+
+    private func circle(_ icon: String) -> some View {
+        ZStack {
+            AccessoryWidgetBackground()
+            Image(systemName: icon).font(.title2)
         }
     }
 }
@@ -98,7 +201,7 @@ struct PointageWidget: Widget {
                 .containerBackground(.fill.tertiary, for: .widget)
         }
         .configurationDisplayName("Pointage")
-        .description("Statut de ta journée et dernier relevé GPS.")
+        .description("Démarre, mets en pause ou reprends ta journée d'un geste.")
         .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular, .accessoryCircular])
     }
 }

@@ -12,11 +12,12 @@ final class LocationTracker: NSObject, ObservableObject {
     static let shared = LocationTracker()
 
     enum Trigger {
-        case manual, notification, region(String)
+        case manual, notification, shortcut, region(String)
 
         var note: String {
             switch self {
             case .manual: return "manuel"
+            case .shortcut: return "depuis le widget ou Siri"
             case .notification: return "depuis le rappel"
             case .region(let id): return id == "domicile" ? "départ du domicile détecté" : "départ du dépôt détecté"
             }
