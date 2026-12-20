@@ -1,0 +1,19 @@
+# .gitignore — fichiers générés et secrets (ne jamais versionner)
+*.xcodeproj/
+*.xcworkspace/
+Pointage/Info.plist
+Pointage/Pointage.entitlements
+PointageWidget/Info.plist
+PointageWidget/PointageWidget.entitlements
+build/
+DerivedData/
+.DS_Store
+__pycache__/
+
+# Secrets de signature
+*.p8
+*.p12
+*.mobileprovision
+cert_key
+cert_key.pub
+.env
