@@ -4,13 +4,15 @@
 import UIKit
 import MapKit
 
-@MainActor
+// Seuls `make` et la carte tournent sur le fil principal ; le dessin du PDF n'en dépend pas
+// (le rendu UIGraphicsPDFRenderer appelle son bloc hors acteur avec le SDK iOS 26).
 enum PDFGenerator {
     private static let pageRect = CGRect(x: 0, y: 0, width: 595.2, height: 841.8) // A4
     private static let margin: CGFloat = 40
     private static var contentWidth: CGFloat { pageRect.width - 2 * margin }
     private static let footerHeight: CGFloat = 40
 
+    @MainActor
     static func make(day: JournalDay, jsonHash: String) async -> Data {
         let map = await mapImage(for: day)
         return render(day: day, jsonHash: jsonHash, mapImage: map)
@@ -22,6 +24,7 @@ enum PDFGenerator {
         var done = false
     }
 
+    @MainActor
     private static func mapImage(for day: JournalDay) async -> UIImage? {
         let coords = day.points.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
         guard !coords.isEmpty else { return nil }
@@ -48,7 +51,7 @@ enum PDFGenerator {
         }
     }
 
-    nonisolated private static func region(for coords: [CLLocationCoordinate2D]) -> MKCoordinateRegion {
+    private static func region(for coords: [CLLocationCoordinate2D]) -> MKCoordinateRegion {
         let lats = coords.map(\.latitude)
         let lons = coords.map(\.longitude)
         let minLat = lats.min() ?? 0, maxLat = lats.max() ?? 0
@@ -59,7 +62,7 @@ enum PDFGenerator {
         return MKCoordinateRegion(center: center, span: span)
     }
 
-    nonisolated private static func draw(_ snapshot: MKMapSnapshotter.Snapshot, coords: [CLLocationCoordinate2D]) -> UIImage {
+    private static func draw(_ snapshot: MKMapSnapshotter.Snapshot, coords: [CLLocationCoordinate2D]) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
         format.scale = snapshot.image.scale
         let renderer = UIGraphicsImageRenderer(size: snapshot.image.size, format: format)
